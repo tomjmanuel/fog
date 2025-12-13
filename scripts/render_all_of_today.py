@@ -13,10 +13,10 @@ from fog.render_now import (
     _default_base,
     build_presets,
     render_scene_for_presets,
-    _sun_window,
-    SF_LOCATION,
 )
 
+
+from fog.rendering import _sun_window, SF_LOCATION
 console = Console()
 
 

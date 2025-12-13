@@ -18,22 +18,12 @@ from rich.console import Console
 
 from .config import default_config
 from .fetch import SAN_FRANCISCO_SECTOR, SectorDefinition, download_channels
-from .rendering import render_scene_to_file
+from .rendering import render_scene_to_file, is_daylight
 from .s3_uploader import upload_render_batch
 
 LOOP_INTERVAL_MINUTES = 2
 
 console = Console()
-
-SF_LOCATION = LocationInfo(
-    name="San Francisco",
-    region="USA",
-    timezone="America/Los_Angeles",
-    latitude=37.7749,
-    longitude=-122.4194,
-)
-
-SF_TIMEZONE = ZoneInfo(SF_LOCATION.timezone)
 
 
 @dataclass(frozen=True)
@@ -146,6 +136,7 @@ def render_scene_for_presets(
             output_path,
             sector=sector,
             dpi=preset.dpi,
+            scene_time=actual_scene_time,
         )
         results[preset.name] = output_path
     return results, actual_scene_time
@@ -155,27 +146,6 @@ def _default_base(path_name: str) -> Path:
     # Resolve relative to project root so CLI works from anywhere inside repo.
     repo_root = Path(__file__).resolve().parents[2]
     return repo_root / path_name
-
-
-def _sun_window(target_date: date) -> Tuple[datetime, datetime]:
-    """Return sunrise/sunset timestamps in PST for the location/date."""
-    s = sun(
-        SF_LOCATION.observer,
-        date=target_date,
-        tzinfo=SF_TIMEZONE,
-    )
-
-    sunrise = s["sunrise"]
-    sunset = s["sunset"]
-    return sunrise, sunset
-
-
-def is_daylight(scene_time: datetime) -> bool:
-    local_scene_time = scene_time.astimezone(SF_TIMEZONE)
-
-    # get the sunrise and sunset times for the scene time
-    sunrise, sunset = _sun_window(local_scene_time.date())
-    return sunrise < local_scene_time < sunset
 
 
 def _render_once(args: argparse.Namespace) -> None:

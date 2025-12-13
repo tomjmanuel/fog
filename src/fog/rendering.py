@@ -4,17 +4,63 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Tuple
 
-import matplotlib.pyplot as plt
 import numpy as np
 import xarray as xr
 from scipy.interpolate import griddata
 from PIL import Image
 
 from .fetch import SectorDefinition
+from datetime import date, datetime, timedelta
+from astral import LocationInfo
+from astral.sun import sun
+from zoneinfo import ZoneInfo
 
 RADIANCE_LOWER_CLIP = 6
 RADIANCE_UPPER_CLIP = 140
 BASE_IMAGE_ALPHA = 0.37
+BASE_IMAGE_ALPHA_DUSK_OR_DAWN = 0.1
+
+SF_LOCATION = LocationInfo(
+    name="San Francisco",
+    region="USA",
+    timezone="America/Los_Angeles",
+    latitude=37.7749,
+    longitude=-122.4194,
+)
+
+SF_TIMEZONE = ZoneInfo(SF_LOCATION.timezone)
+
+
+def _sun_window(target_date: date) -> Tuple[datetime, datetime]:
+    """Return sunrise/sunset timestamps in PST for the location/date."""
+    s = sun(
+        SF_LOCATION.observer,
+        date=target_date,
+        tzinfo=SF_TIMEZONE,
+    )
+
+    sunrise = s["sunrise"]
+    sunset = s["sunset"]
+    return sunrise, sunset
+
+
+def is_daylight(scene_time: datetime) -> bool:
+    local_scene_time = scene_time.astimezone(SF_TIMEZONE)
+
+    # get the sunrise and sunset times for the scene time
+    sunrise, sunset = _sun_window(local_scene_time.date())
+    return sunrise < local_scene_time < sunset
+
+
+def _is_dawn_or_dusk(scene_time: datetime) -> bool:
+    local_scene_time = scene_time.astimezone(SF_TIMEZONE)
+
+    sunrise, sunset = _sun_window(local_scene_time.date())
+
+    after_sunrise = local_scene_time - sunrise
+    before_sunset = sunset - local_scene_time
+
+    return after_sunrise < timedelta(hours=2.5) or before_sunset < timedelta(hours=2.5)
 
 
 def resample_radiance_to_base_image(
@@ -68,6 +114,7 @@ def create_radiance_with_coastline(
     base_image: np.ndarray,
     radiance_resampled: np.ndarray,
     coastline_image: np.ndarray,
+    scene_time: datetime | None = None,
 ) -> Image.Image:
     """
     Create a PIL RGB image of the radiance, with the coastline mask added to the blue channel.
@@ -93,9 +140,18 @@ def create_radiance_with_coastline(
     # coastline_mask: True where coastline_image == 0 (~land). False otherwise.
     coastline_mask = (coastline_image < 10)[:, :, 0]
 
-    red_channel = radiance_clipped * (1 - BASE_IMAGE_ALPHA) + base_image[:, :, 0] * BASE_IMAGE_ALPHA
-    green_channel = radiance_clipped * (1 - BASE_IMAGE_ALPHA) + base_image[:, :, 1] * BASE_IMAGE_ALPHA + coastline_mask * 255
-    blue_channel = radiance_clipped * (1 - BASE_IMAGE_ALPHA) + base_image[:, :, 2] * BASE_IMAGE_ALPHA + coastline_mask * 255
+    if scene_time is not None:
+        dawn_or_dusk = _is_dawn_or_dusk(scene_time)
+        if dawn_or_dusk:
+            base_image_alpha = BASE_IMAGE_ALPHA_DUSK_OR_DAWN
+        else:
+            base_image_alpha = BASE_IMAGE_ALPHA
+    else:
+        base_image_alpha = BASE_IMAGE_ALPHA
+
+    red_channel = radiance_clipped * (1 - base_image_alpha) + base_image[:, :, 0] * base_image_alpha
+    green_channel = radiance_clipped * (1 - base_image_alpha) + base_image[:, :, 1] * base_image_alpha + coastline_mask * 255
+    blue_channel = radiance_clipped * (1 - base_image_alpha) + base_image[:, :, 2] * base_image_alpha + coastline_mask * 255
 
     rgb = np.stack(
         [
@@ -117,6 +173,7 @@ def render_scene_to_file(
     *,
     sector: SectorDefinition,
     dpi: int = 400,
+    scene_time: datetime | None = None,
 ) -> Path:
     """Render ``dataset`` radiance over ``base_image`` and save to disk."""
     radiance = dataset["Rad"]
@@ -127,6 +184,7 @@ def render_scene_to_file(
         base_image,
         resampled,
         coastline_image,
+        scene_time,
     )
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
