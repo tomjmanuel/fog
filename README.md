@@ -4,6 +4,8 @@
 
 Bay Area Clouds and Fog continuously pulls GOES-18 ABI Channel 2 data for the Bay Area, reprojects it so you see the atmosphere straight above San Francisco, fuses it with a high-resolution basemap, and publishes the latest frames so the website can loop through recent conditions.
 
+> **Offline as of December 2026.** The live pipeline has been shut down. The web page now loops saved sample frames from December 27, 2026, and the rest of this README describes how the project worked while it was running.
+
 [View the web page](https://tomjmanuel.github.io/fog/)
 
 ## Highlights
